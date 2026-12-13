@@ -2,7 +2,7 @@
 do $$
 declare
   expected text[] := array[
-    'institutions','profiles','invitations','units','classes','locations',
+    'institutions','profiles','invitations','institution_settings','units','classes','locations',
     'schedule_templates','schedule_occurrences','task_types','tasks','assignments',
     'agendas','qr_tokens','attendance_records','correction_requests','approvals',
     'verified_activities','notifications','file_metadata','audit_logs'
@@ -20,6 +20,21 @@ begin
 
   if to_regclass('private.username_identities') is null then
     raise exception 'Missing private.username_identities';
+  end if;
+  if not (select c.relrowsecurity from pg_class c where c.oid='private.username_identities'::regclass) then
+    raise exception 'RLS disabled on private.username_identities';
+  end if;
+  if not (select c.relrowsecurity from pg_class c where c.oid='compensation.rate_rules'::regclass) then
+    raise exception 'RLS disabled on compensation.rate_rules';
+  end if;
+  if not (select c.relrowsecurity from pg_class c where c.oid='compensation.rate_snapshots'::regclass) then
+    raise exception 'RLS disabled on compensation.rate_snapshots';
+  end if;
+  if not (select c.relrowsecurity from pg_class c where c.oid='compensation.calculation_runs'::regclass) then
+    raise exception 'RLS disabled on compensation.calculation_runs';
+  end if;
+  if not (select c.relrowsecurity from pg_class c where c.oid='compensation.estimate_items'::regclass) then
+    raise exception 'RLS disabled on compensation.estimate_items';
   end if;
   if to_regclass('compensation.rate_rules') is null
      or to_regclass('compensation.rate_snapshots') is null
