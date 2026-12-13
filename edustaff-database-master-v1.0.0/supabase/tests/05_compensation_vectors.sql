@@ -1,0 +1,8 @@
+-- Honor test vectors to run with supervisor test session after creating approved rates/activity.
+-- per_activity: amount 25000 x quantity 2 => 50000
+-- per_hour: amount 12000 x duration 90m x quantity 1 => 18000 (rounded to whole IDR)
+-- fixed: amount 35000 => 35000
+-- no eligible activity => no estimate item
+-- no effective rate on activity date => no estimate item
+-- effective_from inclusive; effective_until inclusive.
+-- Verify Admin direct API access to compensation schema returns permission denied.
