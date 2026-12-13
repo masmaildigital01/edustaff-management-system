@@ -3,7 +3,7 @@
 -- Apply only to a fresh Supabase project. Never put credentials in migrations.
 
 create extension if not exists pgcrypto with schema extensions;
-create extension if not exists citext with schema public;
+create extension if not exists citext with schema extensions;
 
 create schema if not exists private;
 create schema if not exists compensation;
@@ -79,7 +79,7 @@ create table public.invitations (
   id uuid primary key default gen_random_uuid(),
   institution_id uuid not null references public.institutions(id) on delete restrict,
   invited_by uuid not null references public.profiles(id) on delete restrict,
-  email citext not null,
+  email extensions.citext not null,
   intended_role public.app_role not null,
   token_hash text not null unique,
   expires_at timestamptz not null,
