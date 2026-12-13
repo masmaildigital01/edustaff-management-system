@@ -27,10 +27,10 @@ grant execute on function private.is_admin_or_supervisor() to authenticated,serv
 
 -- Workflow functions may only be reached through their public wrappers.
 revoke all on function private.issue_qr(uuid,uuid,uuid) from public,anon,authenticated;
-revoke all on function private.claim_attendance(text,numeric,numeric,numeric) from public,anon;
-revoke all on function private.request_attendance_correction(uuid,text,public.attendance_status,timestamptz) from public,anon;
-revoke all on function private.decide_correction(uuid,public.approval_status,text) from public,anon;
-revoke all on function private.calculate_estimate(date,date) from public,anon;
+revoke all on function private.claim_attendance(text,numeric,numeric,numeric) from public,anon,authenticated;
+revoke all on function private.request_attendance_correction(uuid,text,public.attendance_status,timestamptz) from public,anon,authenticated;
+revoke all on function private.decide_correction(uuid,public.approval_status,text) from public,anon,authenticated;
+revoke all on function private.calculate_estimate(date,date) from public,anon,authenticated;
 
 -- Only the provisioning backend may accept invitations.
 revoke all on function private.accept_invitation(uuid,text,uuid,text,text) from public,anon,authenticated;
