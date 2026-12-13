@@ -257,3 +257,77 @@ grant execute on function public.api_claim_attendance(text,numeric,numeric,numer
 grant execute on function public.api_request_attendance_correction(uuid,text,public.attendance_status,timestamptz) to authenticated;
 grant execute on function public.api_decide_correction(uuid,public.approval_status,text) to authenticated;
 grant execute on function public.api_calculate_estimate(date,date) to authenticated;
+
+
+-- Final tenant-safe QR issuance (assignment, occurrence and location must
+-- all belong to the authenticated Supervisor's institution).
+create or replace function private.issue_qr(
+  p_assignment_id uuid,
+  p_occurrence_id uuid,
+  p_location_id uuid
+) returns text
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_profile uuid;
+  v_inst uuid;
+  v_actor_inst uuid;
+  v_assignment_occurrence uuid;
+  v_token text;
+  v_ttl integer;
+begin
+  v_profile := private.current_profile_id();
+  v_actor_inst := private.current_institution_id();
+
+  if v_profile is null or v_actor_inst is null or not private.is_supervisor() then
+    raise exception 'not_authorized';
+  end if;
+
+  select a.institution_id,a.occurrence_id
+  into v_inst,v_assignment_occurrence
+  from public.assignments a
+  where a.id=p_assignment_id
+    and a.status in ('assigned','accepted');
+
+  if not found or v_inst is null or v_inst <> v_actor_inst then
+    raise exception 'invalid_assignment';
+  end if;
+  if p_occurrence_id is null or p_location_id is null then
+    raise exception 'occurrence_and_location_required';
+  end if;
+  if v_assignment_occurrence is not null and v_assignment_occurrence <> p_occurrence_id then
+    raise exception 'occurrence_mismatch';
+  end if;
+
+  perform 1 from public.schedule_occurrences
+  where id=p_occurrence_id and institution_id=v_actor_inst;
+  if not found then raise exception 'invalid_occurrence'; end if;
+
+  perform 1 from public.locations
+  where id=p_location_id and institution_id=v_actor_inst and status='active';
+  if not found then raise exception 'invalid_location'; end if;
+
+  select s.qr_ttl_seconds into v_ttl
+  from public.institution_settings s where s.institution_id=v_actor_inst;
+
+  v_token := encode(extensions.gen_random_bytes(32),'hex');
+  insert into public.qr_tokens(
+    institution_id,assignment_id,occurrence_id,location_id,token_hash,expires_at
+  ) values (
+    v_actor_inst,p_assignment_id,p_occurrence_id,p_location_id,
+    extensions.digest(v_token,'sha256'),
+    now()+make_interval(secs=>coalesce(v_ttl,45))
+  );
+
+  insert into public.audit_logs(
+    institution_id,actor_profile_id,action,entity_table,entity_id
+  ) values (
+    v_actor_inst,v_profile,'qr.issue','qr_tokens',p_assignment_id::text
+  );
+  return v_token;
+end;
+$$;
+revoke all on function private.issue_qr(uuid,uuid,uuid)
+from public,anon,authenticated;
+grant execute on function private.issue_qr(uuid,uuid,uuid) to postgres;
