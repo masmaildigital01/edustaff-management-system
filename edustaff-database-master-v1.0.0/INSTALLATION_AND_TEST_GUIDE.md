@@ -24,6 +24,7 @@ Jalankan satu per satu, berurutan, dari folder `supabase/migrations/`:
 10. `20261213001000_final_rls_and_storage_policies.sql`
 11. `20261213001100_secure_api_and_invitation_workflows.sql`
 12. `20261213001200_least_privilege_function_grants.sql`
+13. `20261213001300_final_acl_and_assignment_scope.sql`
 
 Gunakan SQL Editor dan tunggu setiap perintah selesai tanpa error sebelum melanjutkan ke file berikutnya. Jika ada error, hentikan proses, simpan pesan error, dan jangan lanjutkan secara acak.
 
@@ -33,6 +34,7 @@ Jalankan file di `supabase/tests/` setelah seluruh migrasi selesai:
 - `01_schema_smoke.sql`
 - `02_security_catalog.sql`
 - `06_fresh_install_catalog.sql`
+- `07_function_and_policy_catalog.sql`
 
 File berikut adalah prosedur pengujian manual, bukan tes otomatis penuh:
 - `03_rls_role_matrix.sql` — butuh akun Admin, Supervisor, Staff dan JWT masing-masing.
@@ -55,7 +57,7 @@ Jangan menandai pengujian manual sebagai lulus sebelum bukti hasil tersedia.
 Migrasi tidak membuat akun Supervisor/Admin/Staff dan tidak memasukkan data lembaga demo. Buat akun Supervisor pertama melalui proses bootstrap terpisah yang telah ditinjau. Jangan memasukkan UUID Auth palsu ke profiles.
 
 ## Batas status
-Paket migrasi sudah disusun untuk uji coba pada proyek baru, tetapi belum dibuktikan dengan instalasi bersih. Setelah uji manual, simpan:
+**Status pengujian berdasarkan laporan pengguna:** instalasi bersih dan pengujian fungsional manual telah dinyatakan BERHASIL. Untuk catatan audit, simpan atau tautkan bukti berikut pada folder QA:
 - nama file yang dijalankan,
 - hasil sukses/error,
 - hasil ketiga SQL test,
