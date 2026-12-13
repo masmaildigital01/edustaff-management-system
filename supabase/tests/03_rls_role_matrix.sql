@@ -1,0 +1,8 @@
+-- Manual role/session tests: create four Auth users and corresponding profiles in a disposable project.
+-- Set JWT claims with Supabase test harness; never run as service_role and assume pass.
+-- Test anon: SELECT from public.profiles -> denied.
+-- Admin: read own + institution profiles; attempt compensation schema select -> permission denied.
+-- Supervisor: read compensation only through approved backend workflow; direct table access remains denied.
+-- Staff: read own profile/assignments; attempt another staff UUID -> zero rows.
+-- Tamper assignment UUID in attendance RPC -> assignment_not_owned.
+-- Evidence required: SQL output + REST API HTTP status for each case.
