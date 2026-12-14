@@ -1,7 +1,10 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const encoder = new TextEncoder();
-const jsonHeaders = {
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "content-type, x-bootstrap-key",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Content-Type": "application/json",
   "Cache-Control": "no-store",
 };
@@ -18,13 +21,13 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 function reply(status: number, body: Record<string, unknown>) {
-  return new Response(JSON.stringify(body), { status, headers: jsonHeaders });
+  return new Response(JSON.stringify(body), { status, headers: corsHeaders });
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return reply(405, { error: "method_not_allowed" });
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
   if (req.method !== "POST") return reply(405, { error: "method_not_allowed" });
-  // Operator-only endpoint: reject browser-originated requests. Invoke from a trusted terminal.
+  // CORS is not authentication: every request still requires the high-entropy operator key.
   if (req.headers.has("Origin")) return reply(403, { error: "forbidden" });
 
   const expected = Deno.env.get("EDUSTAFF_BOOTSTRAP_KEY") ?? "";
