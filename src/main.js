@@ -151,12 +151,115 @@ function renderDashboard(profile, institution) {
     button.classList.add('active')
     const page = button.dataset.page
     if (page !== 'Ringkasan' && page !== 'Beranda') {
-      const panel = document.querySelector('.content-grid')
-      panel.innerHTML = `<article class="panel module-placeholder"><p class="eyebrow">MODUL ${escapeHtml(page.toUpperCase())}</p><h2>${escapeHtml(page)}</h2><p>Halaman modul ini sedang disiapkan. Akses data akan diaktifkan setelah kontrak dan pengujian izin untuk modul ini dinyatakan aman.</p></article>`
+      loadModule(profile, page)
     } else {
-      loadApplication()
+      renderDashboard(profile, institution)
     }
   }))
+}
+
+function formatDate(value) {
+  if (!value) return '—'
+  return new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta',
+  }).format(new Date(value))
+}
+
+function statusLabel(value) {
+  const labels = {
+    active: 'Aktif', invited: 'Diundang', suspended: 'Ditangguhkan', disabled: 'Dinonaktifkan',
+    assigned: 'Ditugaskan', accepted: 'Diterima', completed: 'Selesai', cancelled: 'Dibatalkan',
+    present: 'Hadir', late: 'Terlambat', excused: 'Izin', rejected: 'Ditolak',
+  }
+  return labels[value] || value || '—'
+}
+
+function renderModuleShell(page, description, contentHtml) {
+  const target = document.querySelector('.content-grid')
+  if (!target) return
+  target.innerHTML = `
+    <article class="panel module-placeholder">
+      <div class="panel-heading"><div><p class="eyebrow">MODUL EDUSTAFF</p><h2>${escapeHtml(page)}</h2></div></div>
+      <p class="muted">${escapeHtml(description)}</p>
+      <div class="module-data">${contentHtml}</div>
+    </article>`
+}
+
+function renderRows(rows, columns) {
+  if (!rows.length) return '<div class="empty-state"><strong>Belum ada data</strong><p>Data akan muncul setelah tersedia di lembaga.</p></div>'
+  return `<div class="table-wrap"><table class="data-table"><thead><tr>${columns.map((col) => `<th>${escapeHtml(col.label)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${columns.map((col) => `<td>${escapeHtml(col.render ? col.render(row) : row[col.key] ?? '—')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+}
+
+async function loadModule(profile, page) {
+  renderModuleShell(page, 'Memuat data sesuai hak akses akun…', '<div class="empty-state"><strong>Memuat data…</strong></div>')
+  let result
+  let columns
+  let description
+  if (page === 'Data staf') {
+    if (profile.role === 'staff') return renderModuleShell(page, 'Halaman ini tidak tersedia untuk peran Staf.', '<p>Akses tidak diizinkan.</p>')
+    result = await supabase.from('profiles')
+      .select('full_name, role, account_status, phone')
+      .order('full_name', { ascending: true })
+    columns = [
+      { key: 'full_name', label: 'Nama staf' },
+      { key: 'role', label: 'Peran', render: (row) => ({ admin: 'Admin', supervisor: 'Supervisor', staff: 'Staf' })[row.role] || row.role },
+      { key: 'account_status', label: 'Status', render: (row) => statusLabel(row.account_status) },
+      { key: 'phone', label: 'Telepon' },
+    ]
+    description = 'Daftar staf pada lembaga ini. Baris data dibatasi oleh kebijakan akses Supabase.'
+  } else if (page === 'Jadwal' || page === 'Jadwal saya') {
+    result = await supabase.from('schedule_occurrences')
+      .select('title, starts_at, ends_at, status')
+      .order('starts_at', { ascending: false }).limit(50)
+    columns = [
+      { key: 'title', label: 'Kegiatan' },
+      { key: 'starts_at', label: 'Mulai', render: (row) => formatDate(row.starts_at) },
+      { key: 'ends_at', label: 'Selesai', render: (row) => formatDate(row.ends_at) },
+      { key: 'status', label: 'Status', render: (row) => statusLabel(row.status) },
+    ]
+    description = 'Daftar jadwal yang dapat dibaca akun ini. Maksimal 50 jadwal terbaru.'
+  } else if (page === 'Tugas & penugasan' || page === 'Tugas saya') {
+    if (profile.role === 'staff') {
+      result = await supabase.from('assignments')
+        .select('id, status, assigned_at, completed_at, tasks(title, due_at)')
+        .order('assigned_at', { ascending: false }).limit(50)
+      columns = [
+        { key: 'task', label: 'Tugas', render: (row) => row.tasks?.title || 'Tugas' },
+        { key: 'assigned_at', label: 'Ditugaskan', render: (row) => formatDate(row.assigned_at) },
+        { key: 'due_at', label: 'Tenggat', render: (row) => formatDate(row.tasks?.due_at) },
+        { key: 'status', label: 'Status', render: (row) => statusLabel(row.status) },
+      ]
+    } else {
+      result = await supabase.from('tasks')
+        .select('title, due_at, status, created_at')
+        .order('created_at', { ascending: false }).limit(50)
+      columns = [
+        { key: 'title', label: 'Nama tugas' },
+        { key: 'due_at', label: 'Tenggat', render: (row) => formatDate(row.due_at) },
+        { key: 'status', label: 'Status', render: (row) => statusLabel(row.status) },
+      ]
+    }
+    description = 'Daftar tugas dan penugasan sesuai cakupan akses akun ini.'
+  } else if (page === 'Kehadiran' || page === 'Presensi saya') {
+    result = await supabase.from('attendance_records')
+      .select('checked_at, status')
+      .order('checked_at', { ascending: false }).limit(50)
+    columns = [
+      { key: 'checked_at', label: 'Waktu presensi', render: (row) => formatDate(row.checked_at) },
+      { key: 'status', label: 'Status', render: (row) => statusLabel(row.status) },
+    ]
+    description = 'Riwayat presensi sesuai kebijakan akses akun ini. Maksimal 50 catatan terbaru.'
+  } else if (page === 'Pengawasan') {
+    return renderModuleShell(page, 'Ruang pengawasan Supervisor. Modul persetujuan dan audit akan diaktifkan setelah alur dan hak aksesnya selesai diuji.', '<p>Belum ada data untuk ditampilkan.</p>')
+  } else {
+    return renderModuleShell(page, 'Modul ini belum tersedia.', '<p>Silakan kembali ke Ringkasan.</p>')
+  }
+
+  if (result.error) {
+    renderModuleShell(page, 'Data tidak dapat dimuat.', `<div class="form-message" data-type="error">${escapeHtml(result.error.message || 'Terjadi kesalahan saat mengambil data.')}</div>`)
+    return
+  }
+  renderModuleShell(page, description, renderRows(result.data || [], columns))
 }
 
 function setStat(index, label, value, note) {
