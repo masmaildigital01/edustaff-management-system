@@ -113,7 +113,7 @@ Deno.serve(async (req: Request) => {
       return reply(req, 409, { error: "bootstrap_already_locked" });
     }
 
-    const callbackUrl = `${appBase.replace(/\/$/, "")}/auth/callback`;
+    const callbackUrl = `${appBase.replace(/\/$/, "")}/?flow=invite`;
     const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(
       email,
       { redirectTo: callbackUrl },
