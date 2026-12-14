@@ -267,13 +267,13 @@ async function loadModule(profile, page) {
     }
     bindCreate('#unit-create-form', 'units', (form) => ({
       institution_id: profile.institution_id,
-      name: form.name.value.trim(),
-      description: form.description.value.trim() || null,
+      name: form.elements.namedItem('name').value.trim(),
+      description: form.elements.namedItem('description').value.trim() || null,
     }))
     bindCreate('#class-create-form', 'classes', (form) => ({
       institution_id: profile.institution_id,
-      name: form.name.value.trim(),
-      unit_id: form.unit_id.value || null,
+      name: form.elements.namedItem('name').value.trim(),
+      unit_id: form.elements.namedItem('unit_id').value || null,
     }))
     return
   } else if (page === 'Jadwal' || page === 'Jadwal saya') {
