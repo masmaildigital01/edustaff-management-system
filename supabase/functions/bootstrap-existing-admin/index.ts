@@ -17,63 +17,28 @@ function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function headersFor(req: Request): Headers {
-  const headers = new Headers(jsonHeaders);
-  headers.set("Vary", "Origin");
-  const base = Deno.env.get("APP_BASE_URL");
-  const origin = req.headers.get("Origin");
-  if (base && origin) {
-    try {
-      if (new URL(base).origin === origin) {
-        headers.set("Access-Control-Allow-Origin", origin);
-        headers.set("Access-Control-Allow-Headers", "content-type, x-bootstrap-key");
-        headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
-      }
-    } catch {
-      // APP_BASE_URL validation is handled by the request path.
-    }
-  }
-  return headers;
-}
-
-function reply(req: Request, status: number, body: Record<string, unknown>) {
-  return new Response(JSON.stringify(body), { status, headers: headersFor(req) });
+function reply(status: number, body: Record<string, unknown>) {
+  return new Response(JSON.stringify(body), { status, headers: jsonHeaders });
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") {
-    const headers = headersFor(req);
-    if (req.headers.get("Origin") && !headers.has("Access-Control-Allow-Origin")) {
-      return new Response("forbidden", { status: 403 });
-    }
-    return new Response(null, { status: 204, headers });
-  }
-  if (req.method !== "POST") return reply(req, 405, { error: "method_not_allowed" });
-
-  const appBase = Deno.env.get("APP_BASE_URL");
-  try {
-    const appUrl = new URL(appBase ?? "");
-    if (appUrl.protocol !== "https:" || appUrl.username || appUrl.password) {
-      return reply(req, 503, { error: "service_not_configured" });
-    }
-    const origin = req.headers.get("Origin");
-    if (origin && origin !== appUrl.origin) return reply(req, 403, { error: "forbidden" });
-  } catch {
-    return reply(req, 503, { error: "service_not_configured" });
-  }
+  if (req.method === "OPTIONS") return reply(405, { error: "method_not_allowed" });
+  if (req.method !== "POST") return reply(405, { error: "method_not_allowed" });
+  // Operator-only endpoint: reject browser-originated requests. Invoke from a trusted terminal.
+  if (req.headers.has("Origin")) return reply(403, { error: "forbidden" });
 
   const expected = Deno.env.get("EDUSTAFF_BOOTSTRAP_KEY") ?? "";
   const supplied = req.headers.get("x-bootstrap-key") ?? "";
   if (expected.length < 32 || !supplied || !safeEqual(supplied, expected)) {
-    return reply(req, 401, { error: "unauthorized" });
+    return reply(401, { error: "unauthorized" });
   }
 
   const contentLength = Number(req.headers.get("content-length") ?? "0");
-  if (contentLength > 4096) return reply(req, 413, { error: "payload_too_large" });
+  if (contentLength > 4096) return reply(413, { error: "payload_too_large" });
 
   try {
     const raw = await req.text();
-    if (raw.length > 4096) return reply(req, 413, { error: "payload_too_large" });
+    if (raw.length > 4096) return reply(413, { error: "payload_too_large" });
     const input = JSON.parse(raw);
 
     const institutionName = String(input.institution_name ?? "").trim();
@@ -91,14 +56,14 @@ Deno.serve(async (req: Request) => {
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
       !/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)
     ) {
-      return reply(req, 400, { error: "invalid_payload" });
+      return reply(400, { error: "invalid_payload" });
     }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!supabaseUrl || !serviceKey) {
       console.error("Existing-user bootstrap environment is incomplete");
-      return reply(req, 503, { error: "service_unavailable" });
+      return reply(503, { error: "service_unavailable" });
     }
 
     const admin = createClient(supabaseUrl, serviceKey, {
@@ -112,10 +77,10 @@ Deno.serve(async (req: Request) => {
     });
     if (listError) {
       console.error("Unable to inspect Auth users");
-      return reply(req, 503, { error: "service_unavailable" });
+      return reply(503, { error: "service_unavailable" });
     }
     if (users.users.length !== 1 || users.users[0].id !== authUserId) {
-      return reply(req, 409, { error: "auth_user_state_mismatch" });
+      return reply(409, { error: "auth_user_state_mismatch" });
     }
 
     const { data: authResult, error: authError } = await admin.auth.admin.getUserById(authUserId);
@@ -125,7 +90,7 @@ Deno.serve(async (req: Request) => {
       authUser.email.toLowerCase() !== email ||
       !authUser.email_confirmed_at
     ) {
-      return reply(req, 409, { error: "auth_user_not_verified" });
+      return reply(409, { error: "auth_user_not_verified" });
     }
 
     const { data: profileId, error: bootstrapError } = await admin.rpc(
@@ -142,12 +107,12 @@ Deno.serve(async (req: Request) => {
 
     if (bootstrapError || !profileId) {
       console.error("Existing-user profile provisioning failed");
-      return reply(req, 409, { error: "bootstrap_not_completed" });
+      return reply(409, { error: "bootstrap_not_completed" });
     }
 
-    return reply(req, 200, { status: "existing_user_attached" });
+    return reply(200, { status: "existing_user_attached" });
   } catch {
     console.error("Existing-user bootstrap request was invalid");
-    return reply(req, 400, { error: "invalid_request" });
+    return reply(400, { error: "invalid_request" });
   }
 });
