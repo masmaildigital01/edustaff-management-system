@@ -100,9 +100,9 @@ const roleMenus = {
     ['tasks', 'Tugas & penugasan'], ['attendance', 'Kehadiran'],
   ],
   supervisor: [
-    ['home', 'Ringkasan'], ['people', 'Data staf'], ['calendar', 'Jadwal'],
-    ['tasks', 'Tugas & penugasan'], ['attendance', 'Kehadiran'],
-    ['settings', 'Pengawasan'],
+    ['home', 'Ringkasan'], ['people', 'Data staf'], ['settings', 'Unit & kelas'],
+    ['calendar', 'Jadwal'], ['tasks', 'Tugas & penugasan'],
+    ['attendance', 'Kehadiran'], ['settings', 'Pengawasan'],
   ],
   staff: [
     ['home', 'Beranda'], ['calendar', 'Jadwal saya'], ['tasks', 'Tugas saya'],
