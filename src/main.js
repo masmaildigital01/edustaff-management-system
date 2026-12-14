@@ -25,17 +25,25 @@ async function testSupabaseConnection() {
   renderConnectionStatus('Sedang menghubungi layanan Supabase…')
 
   try {
-    const supabase = getSupabaseClient()
-    const { error } = await supabase.auth.getSettings()
+    // Creating the client validates that both public configuration values exist.
+    getSupabaseClient()
 
-    if (error) throw error
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+    const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+    const response = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+      method: 'GET',
+      headers: { apikey: publishableKey },
+    })
+
+    if (!response.ok) {
+      throw new Error(`Layanan Auth merespons dengan HTTP ${response.status}.`)
+    }
 
     renderConnectionStatus(
       'Berhasil terhubung. Layanan Supabase Auth memberikan respons.',
       'success',
     )
   } catch (error) {
-    // Avoid rendering configuration values, request headers, or key material.
     const safeMessage =
       error instanceof Error
         ? error.message
