@@ -29,7 +29,7 @@ Pastikan kembali ejaan nama lembaga dan slug sebelum menjalankan prosedur.
 - [ ] Edge Function `bootstrap-existing-admin` sudah direview dan dideploy.
 - [ ] Function disetel `verify_jwt=false` karena autentikasi operator memakai header `x-bootstrap-key`; function wajib memvalidasi key tersebut sendiri.
 - [ ] Secret `EDUSTAFF_BOOTSTRAP_KEY` minimal 32 karakter acak tersedia hanya di Edge Function Secrets dan terminal operator tepercaya.
-- [ ] `APP_BASE_URL`, `SUPABASE_URL`, dan `SUPABASE_SERVICE_ROLE_KEY` tersedia di lingkungan Edge Function. Jangan menampilkan nilainya.
+- [ ] `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` tersedia di lingkungan Edge Function. Jangan menampilkan nilainya.
 - [ ] Pemeriksaan database terakhir masih menunjukkan satu Auth user yang cocok, serta belum ada institutions, profiles, atau username identities.
 - [ ] Email Auth tetap terkonfirmasi dan password sudah disetel.
 - [ ] Tidak ada proses bootstrap lain yang berjalan.
