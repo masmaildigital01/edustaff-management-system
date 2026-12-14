@@ -2,98 +2,188 @@ import './styles/main.css'
 import { getSupabaseClient } from './lib/supabase'
 
 const app = document.querySelector('#app')
+const supabase = getSupabaseClient()
+const LOGIN_FUNCTION = 'username-login'
 
-function setStatus(id, message, state = 'loading') {
-  const element = document.querySelector(id)
-  if (!element) return
-  element.textContent = message
-  element.dataset.state = state
+const icons = {
+  home: '⌂', calendar: '▦', tasks: '✓', people: '♙',
+  attendance: '◷', settings: '⚙', bell: '♧', logout: '↪',
 }
 
-function renderPage() {
-  if (!app) return
+function escapeHtml(value = '') {
+  return String(value).replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char])
+}
 
+function showMessage(message, type = 'info') {
+  const node = document.querySelector('#form-message')
+  if (!node) return
+  node.textContent = message
+  node.dataset.type = type
+  node.hidden = false
+}
+
+function renderLogin() {
   app.innerHTML = `
-    <main class="app-shell">
-      <p class="eyebrow">MAS MAIL DIGITAL</p>
-      <h1>EduStaff Management System</h1>
-      <p class="intro">Pemeriksaan konektivitas frontend dan keamanan akses awal Supabase.</p>
-
-      <section class="connection-card" aria-labelledby="auth-title">
-        <h2 id="auth-title">1. Supabase Auth</h2>
-        <p id="auth-status" class="connection-status" data-state="loading" role="status" aria-live="polite">Sedang menghubungi layanan Auth…</p>
-        <p class="connection-note">Memeriksa apakah layanan Auth dapat dijangkau. Tidak melakukan login.</p>
+    <main class="login-layout">
+      <section class="login-aside">
+        <div class="brand-lockup"><span class="brand-mark">E</span><span>EduStaff</span></div>
+        <div class="aside-copy">
+          <p class="eyebrow">MANAJEMEN LEMBAGA</p>
+          <h1>Kelola tim pendidikan dengan lebih terarah.</h1>
+          <p>Satu ruang kerja untuk jadwal, tugas, kehadiran, dan koordinasi staf.</p>
+        </div>
+        <div class="aside-foot">EduStaff Management System <span>•</span> Mas Mail Digital</div>
       </section>
-
-      <section class="connection-card" aria-labelledby="data-title">
-        <h2 id="data-title">2. Supabase Data API</h2>
-        <p id="data-status" class="connection-status" data-state="loading" role="status" aria-live="polite">Sedang menguji Data API…</p>
-        <p class="connection-note">Mengirim permintaan SELECT terbatas pada kolom ID tabel institutions. Hasil data tidak ditampilkan atau disimpan.</p>
+      <section class="login-panel">
+        <div class="login-card">
+          <div class="mobile-brand"><span class="brand-mark">E</span><strong>EduStaff</strong></div>
+          <p class="eyebrow">SELAMAT DATANG KEMBALI</p>
+          <h2>Masuk ke akun</h2>
+          <p class="muted">Gunakan username dan kata sandi yang telah diberikan lembaga.</p>
+          <form id="login-form">
+            <label for="username">Username</label>
+            <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Masukkan username" required minlength="3" maxlength="32">
+            <div class="password-label"><label for="password">Kata sandi</label><button class="text-button" type="button" id="toggle-password">Tampilkan</button></div>
+            <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Masukkan kata sandi" required>
+            <div id="form-message" class="form-message" role="alert" hidden></div>
+            <button class="primary-button" id="login-submit" type="submit"><span>Masuk</span><span aria-hidden="true">→</span></button>
+          </form>
+          <p class="login-help">Butuh bantuan masuk? Hubungi administrator lembaga.</p>
+          <p class="login-legal">Akses dilindungi sesuai peran dan kebijakan keamanan lembaga.</p>
+        </div>
       </section>
+    </main>`
 
-      <p class="connection-note">Pengujian menggunakan akses publik (anon, tanpa sesi login). Policy tabel institutions hanya mengizinkan pembacaan bagi pengguna terautentikasi. Tidak ada data yang ditulis, diubah, atau dihapus.</p>
-      <p class="footer-note">EduStaff • Frontend Vite</p>
-    </main>
-  `
-}
+  document.querySelector('#toggle-password').addEventListener('click', () => {
+    const input = document.querySelector('#password')
+    const visible = input.type === 'password'
+    input.type = visible ? 'text' : 'password'
+    document.querySelector('#toggle-password').textContent = visible ? 'Sembunyikan' : 'Tampilkan'
+  })
 
-async function testAuth() {
-  try {
-    const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/auth/v1/settings`, {
-      method: 'GET',
-      headers: { apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY },
+  document.querySelector('#login-form').addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const button = document.querySelector('#login-submit')
+    const username = form.username.value.trim()
+    const password = form.password.value
+    button.disabled = true
+    button.innerHTML = '<span>Memeriksa akun…</span><span>•••</span>'
+    const { data, error } = await supabase.functions.invoke(LOGIN_FUNCTION, {
+      body: { username, password },
     })
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    setStatus('#auth-status', 'Berhasil: Supabase Auth dapat dijangkau oleh browser.', 'success')
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Kesalahan tidak diketahui.'
-    setStatus('#auth-status', `Gagal menghubungi Supabase Auth: ${message}`, 'error')
-  }
-}
-
-async function testDataApi(client) {
-  try {
-    // Read only one non-sensitive identifier, discard the response, and expect
-    // zero visible rows because institutions_read is for authenticated users.
-    const { data, error } = await client
-      .from('institutions')
-      .select('id')
-      .limit(1)
-
-    if (error) throw error
-
-    if (data.length > 0) {
-      setStatus(
-        '#data-status',
-        'Peringatan: akses publik mengembalikan baris yang tidak diharapkan. Tidak ada isi data yang ditampilkan. Perlu audit RLS sebelum melanjutkan.',
-        'error',
-      )
+    if (error || !data?.access_token || !data?.refresh_token) {
+      showMessage('Username atau kata sandi tidak sesuai, atau akun belum aktif.', 'error')
+      button.disabled = false
+      button.innerHTML = '<span>Masuk</span><span aria-hidden="true">→</span>'
       return
     }
-
-    setStatus(
-      '#data-status',
-      'Data API merespons dan tidak mengembalikan baris untuk akses publik. Hasil ini sesuai dengan policy institutions yang membatasi pembacaan ke pengguna terautentikasi.',
-      'success',
-    )
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Kesalahan tidak diketahui.'
-    setStatus('#data-status', `Data API belum dapat diverifikasi: ${message}`, 'error')
-  }
+    const { error: sessionError } = await supabase.auth.setSession({
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+    })
+    if (sessionError) {
+      showMessage('Sesi belum dapat dibuat. Silakan coba kembali.', 'error')
+      button.disabled = false
+      button.innerHTML = '<span>Masuk</span><span aria-hidden="true">→</span>'
+      return
+    }
+    await loadApplication()
+  })
 }
 
-async function runChecks() {
-  renderPage()
-  if (!app) return
-
-  try {
-    const client = getSupabaseClient()
-    await Promise.all([testAuth(), testDataApi(client)])
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Konfigurasi tidak diketahui.'
-    setStatus('#auth-status', `Konfigurasi Supabase belum siap: ${message}`, 'error')
-    setStatus('#data-status', 'Pengujian dilewati karena konfigurasi Supabase belum siap.', 'error')
-  }
+const roleMenus = {
+  admin: [
+    ['home', 'Ringkasan'], ['people', 'Data staf'], ['calendar', 'Jadwal'],
+    ['tasks', 'Tugas & penugasan'], ['attendance', 'Kehadiran'],
+  ],
+  supervisor: [
+    ['home', 'Ringkasan'], ['people', 'Data staf'], ['calendar', 'Jadwal'],
+    ['tasks', 'Tugas & penugasan'], ['attendance', 'Kehadiran'],
+    ['settings', 'Pengawasan'],
+  ],
+  staff: [
+    ['home', 'Beranda'], ['calendar', 'Jadwal saya'], ['tasks', 'Tugas saya'],
+    ['attendance', 'Presensi saya'],
+  ],
 }
 
-runChecks()
+function renderDashboard(profile, institution) {
+  const role = profile.role
+  const menu = roleMenus[role] || roleMenus.staff
+  const roleLabel = ({ admin: 'Administrator', supervisor: 'Pengawas', staff: 'Staf' })[role] || 'Pengguna'
+  app.innerHTML = `
+    <div class="app-layout">
+      <aside class="sidebar">
+        <div class="brand-lockup"><span class="brand-mark">E</span><span>EduStaff</span></div>
+        <div class="workspace-label">RUANG KERJA</div>
+        <nav aria-label="Navigasi utama">${menu.map(([icon, label], i) => `
+          <button class="nav-item ${i === 0 ? 'active' : ''}" data-page="${escapeHtml(label)}">
+            <span class="nav-icon">${icons[icon]}</span><span>${escapeHtml(label)}</span>
+          </button>`).join('')}</nav>
+        <div class="sidebar-bottom"><div class="avatar">${escapeHtml(profile.full_name?.[0] || 'U').toUpperCase()}</div><div><strong>${escapeHtml(profile.full_name)}</strong><small>${roleLabel}</small></div><button id="logout" class="logout-button" aria-label="Keluar">${icons.logout}</button></div>
+      </aside>
+      <main class="dashboard-main">
+        <header class="topbar"><div><span class="muted small">RUANG KERJA /</span> <strong>Ringkasan</strong></div><span class="institution-name">${escapeHtml(institution?.name || 'Lembaga')}</span></header>
+        <section class="welcome"><div><p class="eyebrow">DASHBOARD ${roleLabel.toUpperCase()}</p><h1>Selamat datang, ${escapeHtml(profile.full_name?.split(' ')[0] || 'Pengguna')}.</h1><p class="muted">Berikut gambaran aktivitas lembaga hari ini.</p></div><div class="date-chip">${new Intl.DateTimeFormat('id-ID', { dateStyle: 'full', timeZone: 'Asia/Jakarta' }).format(new Date())}</div></section>
+        <section class="stat-grid" aria-label="Ringkasan aktivitas">
+          <article class="stat-card"><span class="stat-icon blue">♙</span><p>Staf aktif</p><strong>—</strong><small>Data akan tampil setelah tersedia</small></article>
+          <article class="stat-card"><span class="stat-icon teal">▦</span><p>Jadwal hari ini</p><strong>—</strong><small>Belum ada data jadwal</small></article>
+          <article class="stat-card"><span class="stat-icon amber">✓</span><p>Tugas berjalan</p><strong>—</strong><small>Menunggu data penugasan</small></article>
+          <article class="stat-card"><span class="stat-icon violet">◷</span><p>Kehadiran hari ini</p><strong>—</strong><small>Belum ada catatan kehadiran</small></article>
+        </section>
+        <section class="content-grid">
+          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">AKTIVITAS</p><h2>Aktivitas terbaru</h2></div><span class="subtle-tag">Live data</span></div><div class="empty-state"><span class="empty-symbol">⌁</span><strong>Belum ada aktivitas</strong><p>Aktivitas lembaga akan muncul di sini setelah data tersedia.</p></div></article>
+          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">AGENDA</p><h2>Agenda mendatang</h2></div></div><div class="empty-state compact"><span class="empty-symbol">▦</span><strong>Belum ada agenda</strong><p>Agenda terdekat akan ditampilkan di sini.</p></div></article>
+        </section>
+        <p class="dashboard-foot">EduStaff Management System <span>•</span> Zona waktu Asia/Jakarta</p>
+      </main>
+    </div>`
+  document.querySelector('#logout').addEventListener('click', async () => {
+    await supabase.auth.signOut()
+    renderLogin()
+  })
+  document.querySelectorAll('.nav-item').forEach((button) => button.addEventListener('click', () => {
+    document.querySelectorAll('.nav-item').forEach((item) => item.classList.remove('active'))
+    button.classList.add('active')
+    const page = button.dataset.page
+    if (page !== 'Ringkasan' && page !== 'Beranda') {
+      const panel = document.querySelector('.content-grid')
+      panel.innerHTML = `<article class="panel module-placeholder"><p class="eyebrow">MODUL ${escapeHtml(page.toUpperCase())}</p><h2>${escapeHtml(page)}</h2><p>Halaman modul ini sedang disiapkan. Akses data akan diaktifkan setelah kontrak dan pengujian izin untuk modul ini dinyatakan aman.</p></article>`
+    } else {
+      loadApplication()
+    }
+  }))
+}
+
+async function loadApplication() {
+  const { data: { user }, error: userError } = await supabase.auth.getUser()
+  if (userError || !user) return renderLogin()
+  const { data: profile, error } = await supabase
+    .from('profiles')
+    .select('id, institution_id, role, account_status, full_name')
+    .eq('auth_user_id', user.id)
+    .maybeSingle()
+  if (error || !profile || profile.account_status !== 'active') {
+    await supabase.auth.signOut()
+    renderLogin()
+    showMessage('Akun belum aktif atau akses belum tersedia. Hubungi administrator lembaga.', 'error')
+    return
+  }
+  const { data: institution } = await supabase
+    .from('institutions')
+    .select('name')
+    .eq('id', profile.institution_id)
+    .maybeSingle()
+  renderDashboard(profile, institution)
+}
+
+async function start() {
+  renderLogin()
+  const { data: { session } } = await supabase.auth.getSession()
+  if (session) await loadApplication()
+}
+
+start()
