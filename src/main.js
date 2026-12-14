@@ -37,10 +37,13 @@ function renderPage() {
   `
 }
 
-async function testAuth(client) {
+async function testAuth() {
   try {
-    const { error } = await client.auth.getSession()
-    if (error) throw error
+    const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/auth/v1/settings`, {
+      method: 'GET',
+      headers: { apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY },
+    })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
     setStatus('#auth-status', 'Berhasil: Supabase Auth dapat dijangkau oleh browser.', 'success')
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Kesalahan tidak diketahui.'
@@ -85,7 +88,7 @@ async function runChecks() {
 
   try {
     const client = getSupabaseClient()
-    await Promise.all([testAuth(client), testDataApi(client)])
+    await Promise.all([testAuth(), testDataApi(client)])
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Konfigurasi tidak diketahui.'
     setStatus('#auth-status', `Konfigurasi Supabase belum siap: ${message}`, 'error')
