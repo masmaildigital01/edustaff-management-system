@@ -34,7 +34,7 @@ File: `supabase/functions/bootstrap-admin/index.ts`.
 
 1. Endpoint hanya menerima POST, membatasi payload, memeriksa origin aplikasi, dan membandingkan header `x-bootstrap-key` dengan secret `EDUSTAFF_BOOTSTRAP_KEY`.
 2. Memeriksa bahwa Auth belum memiliki user awal.
-3. Memanggil `auth.admin.inviteUserByEmail` dengan redirect `APP_BASE_URL/auth/callback`.
+3. Memanggil `auth.admin.inviteUserByEmail` dengan redirect `APP_BASE_URL/?flow=invite` agar GitHub Pages memuat entry aplikasi tanpa membutuhkan route server-side `/auth/callback`.
 4. Memanggil RPC `public.bootstrap_admin_data` memakai service_role.
 5. RPC hanya dapat dipanggil service_role, memakai `search_path = ''`, advisory transaction lock, memeriksa bahwa institusi/profile belum ada dan email Auth cocok, lalu membuat seluruh data aplikasi dalam satu transaksi.
 6. Jika RPC gagal, Edge Function mencoba menghapus Auth user yang baru dibuat. Kegagalan kompensasi harus ditangani sebagai insiden operasional; jangan mengulang bootstrap sebelum kondisi Auth/database diperiksa.
@@ -43,8 +43,8 @@ File: `supabase/functions/bootstrap-admin/index.ts`.
 
 File: `supabase/functions/activate-bootstrap-admin/index.ts`.
 
-1. Supabase Auth memverifikasi tautan undangan dan mengembalikan sesi ke callback aplikasi.
-2. Halaman callback harus memberi pengguna kesempatan menetapkan password menggunakan `supabase.auth.updateUser({ password })`.
+1. Supabase Auth memverifikasi tautan undangan dan mengembalikan sesi ke entry aplikasi dengan query `flow=invite`. Supabase client memakai `detectSessionInUrl: true` untuk memproses sesi dari URL.
+2. Frontend mendeteksi `?flow=invite`, memeriksa sesi, lalu memberi pengguna kesempatan menetapkan password menggunakan `supabase.auth.updateUser({ password })`.
 3. Setelah email terverifikasi, frontend memanggil Edge Function ini dengan access token sesi.
 4. Fungsi memvalidasi JWT melalui Auth, memeriksa `email_confirmed_at`, lalu memastikan profile yang cocok adalah satu-satunya profile lembaga, role Admin, bukan owner, dan masih berstatus invited.
 5. Hanya profile tersebut yang diubah menjadi active. Fungsi idempotent jika status sudah active.
@@ -62,7 +62,7 @@ Konfigurasi runtime Edge Function yang dibutuhkan:
 - `APP_BASE_URL`: URL dasar deployment GitHub Pages yang sudah diverifikasi.
 - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`: environment server Supabase; jangan salin ke frontend atau repository.
 
-`APP_BASE_URL` harus sama dengan deployment aktual. Redirect callback harus ditambahkan ke Authentication → URL Configuration → Additional Redirect URLs. Jangan menebak URL deployment.
+`APP_BASE_URL` harus sama dengan deployment aktual. Redirect entry aplikasi `APP_BASE_URL/?flow=invite` harus diizinkan pada Authentication → URL Configuration → Additional Redirect URLs. Site URL dan `APP_BASE_URL` memakai root GitHub Pages yang sama.
 
 ## 5. Auth Dashboard harus diperiksa manual
 
@@ -79,6 +79,7 @@ Konektor tidak menyediakan pembacaan Auth Management configuration. Sebelum meng
 - [ ] Review SQL draft, lalu buat migration baru menggunakan Supabase CLI di lingkungan kerja. Jangan menerapkan draft ini langsung melalui SQL Editor atau mengubah migration history lama.
 - [ ] Terapkan migration pada project target setelah review dan persetujuan perubahan database.
 - [ ] Periksa Auth Dashboard dan tetapkan `APP_BASE_URL`.
+- [ ] Verifikasi GitHub Actions build setelah perubahan frontend.
 - [ ] Review source kedua Edge Function, lalu deploy dengan konfigurasi JWT yang benar: bootstrap-admin `verify_jwt=false` karena memakai secret khusus; activate-bootstrap-admin `verify_jwt=true`.
 - [ ] Uji secret salah, request ulang, request paralel, email sudah ada, email gagal terkirim, RPC gagal, rollback gagal, email belum verified, status suspended/disabled, dan activation berulang.
 - [ ] Uji login username, role Admin, RLS tenant, dan larangan akses schema compensation.
