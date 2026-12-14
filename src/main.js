@@ -421,9 +421,91 @@ async function loadApplication() {
   renderDashboard(profile, institution)
 }
 
+function renderInvitePassword() {
+  app.innerHTML = `
+    <main class="login-layout">
+      <section class="login-aside">
+        <div class="brand-lockup"><span class="brand-mark">E</span><span>EduStaff</span></div>
+        <div class="aside-copy">
+          <p class="eyebrow">AKTIVASI AKUN</p>
+          <h1>Selamat bergabung di EduStaff.</h1>
+          <p>Buat kata sandi untuk menyelesaikan aktivasi akun administrator lembaga.</p>
+        </div>
+        <div class="aside-foot">EduStaff Management System <span>•</span> Mas Mail Digital</div>
+      </section>
+      <section class="login-panel">
+        <div class="login-card">
+          <div class="mobile-brand"><span class="brand-mark">E</span><strong>EduStaff</strong></div>
+          <p class="eyebrow">LANGKAH TERAKHIR</p>
+          <h2>Buat kata sandi</h2>
+          <p class="muted">Gunakan kata sandi yang kuat dan jangan membagikannya kepada siapa pun.</p>
+          <form id="invite-password-form">
+            <label for="new-password">Kata sandi baru</label>
+            <input id="new-password" name="password" type="password" autocomplete="new-password" minlength="12" required placeholder="Minimal 12 karakter">
+            <label for="confirm-password">Ulangi kata sandi</label>
+            <input id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="12" required placeholder="Ulangi kata sandi">
+            <div id="form-message" class="form-message" role="alert" hidden></div>
+            <button class="primary-button" id="invite-submit" type="submit"><span>Simpan kata sandi</span><span aria-hidden="true">→</span></button>
+          </form>
+          <p class="login-help">Jika tautan undangan kedaluwarsa, hubungi administrator lembaga.</p>
+        </div>
+      </section>
+    </main>`
+
+  document.querySelector('#invite-password-form').addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const password = form.elements.namedItem('password').value
+    const confirmation = form.elements.namedItem('confirm_password').value
+    const button = document.querySelector('#invite-submit')
+    if (password.length < 12) return showMessage('Kata sandi minimal 12 karakter.', 'error')
+    if (password !== confirmation) return showMessage('Konfirmasi kata sandi belum cocok.', 'error')
+
+    button.disabled = true
+    button.innerHTML = '<span>Menyimpan dan mengaktifkan…</span><span>•••</span>'
+    const { error: passwordError } = await supabase.auth.updateUser({ password })
+    if (passwordError) {
+      showMessage('Kata sandi belum dapat disimpan. Pastikan tautan undangan masih berlaku.', 'error')
+      button.disabled = false
+      button.innerHTML = '<span>Simpan kata sandi</span><span aria-hidden="true">→</span>'
+      return
+    }
+
+    const { error: activationError } = await supabase.functions.invoke('activate-bootstrap-admin', { body: {} })
+    if (activationError) {
+      showMessage('Kata sandi tersimpan, tetapi aktivasi belum selesai. Silakan hubungi administrator lembaga.', 'error')
+      button.disabled = false
+      button.innerHTML = '<span>Coba aktivasi lagi</span><span aria-hidden="true">→</span>'
+      return
+    }
+
+    const url = new URL(window.location.href)
+    url.searchParams.delete('flow')
+    window.history.replaceState({}, '', url.pathname + url.search)
+    await loadApplication()
+  })
+}
+
 async function start() {
   renderLogin()
-  const { data: { session } } = await supabase.auth.getSession()
+  const url = new URL(window.location.href)
+  const inviteFlow = url.searchParams.get('flow') === 'invite'
+  const authError = url.searchParams.get('error_description') || url.searchParams.get('error')
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+
+  if (authError || sessionError) {
+    renderLogin()
+    showMessage('Tautan autentikasi tidak valid atau sudah kedaluwarsa. Minta undangan baru kepada administrator.', 'error')
+    return
+  }
+  if (inviteFlow) {
+    if (!session) {
+      showMessage('Sesi undangan tidak ditemukan. Buka tautan dari email undangan pada perangkat dan browser yang sama.', 'error')
+      return
+    }
+    renderInvitePassword()
+    return
+  }
   if (session) await loadApplication()
 }
 
