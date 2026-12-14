@@ -129,10 +129,10 @@ function renderDashboard(profile, institution) {
         <header class="topbar"><div><span class="muted small">RUANG KERJA /</span> <strong>Ringkasan</strong></div><span class="institution-name">${escapeHtml(institution?.name || 'Lembaga')}</span></header>
         <section class="welcome"><div><p class="eyebrow">DASHBOARD ${roleLabel.toUpperCase()}</p><h1>Selamat datang, ${escapeHtml(profile.full_name?.split(' ')[0] || 'Pengguna')}.</h1><p class="muted">Berikut gambaran aktivitas lembaga hari ini.</p></div><div class="date-chip">${new Intl.DateTimeFormat('id-ID', { dateStyle: 'full', timeZone: 'Asia/Jakarta' }).format(new Date())}</div></section>
         <section class="stat-grid" aria-label="Ringkasan aktivitas">
-          <article class="stat-card"><span class="stat-icon blue">♙</span><p>Staf aktif</p><strong>—</strong><small>Data akan tampil setelah tersedia</small></article>
-          <article class="stat-card"><span class="stat-icon teal">▦</span><p>Jadwal hari ini</p><strong>—</strong><small>Belum ada data jadwal</small></article>
-          <article class="stat-card"><span class="stat-icon amber">✓</span><p>Tugas berjalan</p><strong>—</strong><small>Menunggu data penugasan</small></article>
-          <article class="stat-card"><span class="stat-icon violet">◷</span><p>Kehadiran hari ini</p><strong>—</strong><small>Belum ada catatan kehadiran</small></article>
+          <article class="stat-card"><span class="stat-icon blue">♙</span><p id="stat-one-label">Staf aktif</p><strong id="stat-one-value">—</strong><small id="stat-one-note">Memuat data…</small></article>
+          <article class="stat-card"><span class="stat-icon teal">▦</span><p id="stat-two-label">Jadwal hari ini</p><strong id="stat-two-value">—</strong><small id="stat-two-note">Memuat data…</small></article>
+          <article class="stat-card"><span class="stat-icon amber">✓</span><p id="stat-three-label">Tugas berjalan</p><strong id="stat-three-value">—</strong><small id="stat-three-note">Memuat data…</small></article>
+          <article class="stat-card"><span class="stat-icon violet">◷</span><p id="stat-four-label">Kehadiran hari ini</p><strong id="stat-four-value">—</strong><small id="stat-four-note">Memuat data…</small></article>
         </section>
         <section class="content-grid">
           <article class="panel"><div class="panel-heading"><div><p class="eyebrow">AKTIVITAS</p><h2>Aktivitas terbaru</h2></div><span class="subtle-tag">Live data</span></div><div class="empty-state"><span class="empty-symbol">⌁</span><strong>Belum ada aktivitas</strong><p>Aktivitas lembaga akan muncul di sini setelah data tersedia.</p></div></article>
@@ -141,6 +141,7 @@ function renderDashboard(profile, institution) {
         <p class="dashboard-foot">EduStaff Management System <span>•</span> Zona waktu Asia/Jakarta</p>
       </main>
     </div>`
+  loadDashboardStats(profile)
   document.querySelector('#logout').addEventListener('click', async () => {
     await supabase.auth.signOut()
     renderLogin()
@@ -156,6 +157,74 @@ function renderDashboard(profile, institution) {
       loadApplication()
     }
   }))
+}
+
+function setStat(index, label, value, note) {
+  const labelNode = document.querySelector(`#stat-${index}-label`)
+  const valueNode = document.querySelector(`#stat-${index}-value`)
+  const noteNode = document.querySelector(`#stat-${index}-note`)
+  if (!labelNode || !valueNode || !noteNode) return
+  labelNode.textContent = label
+  valueNode.textContent = value
+  noteNode.textContent = note
+}
+
+function jakartaDayRange() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date())
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
+  const start = new Date(`${values.year}-${values.month}-${values.day}T00:00:00+07:00`)
+  return { start: start.toISOString(), end: new Date(start.getTime() + 86400000).toISOString() }
+}
+
+async function countRows(query) {
+  const { count, error } = await query
+  if (error) throw error
+  return count ?? 0
+}
+
+async function loadDashboardStats(profile) {
+  const range = jakartaDayRange()
+  const adminOrSupervisor = profile.role === 'admin' || profile.role === 'supervisor'
+  const jobs = adminOrSupervisor
+    ? [
+        countRows(supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('account_status', 'active')),
+        countRows(supabase.from('schedule_occurrences').select('id', { count: 'exact', head: true }).eq('status', 'active').gte('starts_at', range.start).lt('starts_at', range.end)),
+        countRows(supabase.from('tasks').select('id', { count: 'exact', head: true }).eq('status', 'active')),
+        countRows(supabase.from('attendance_records').select('id', { count: 'exact', head: true }).gte('checked_at', range.start).lt('checked_at', range.end)),
+      ]
+    : [
+        countRows(supabase.from('assignments').select('id', { count: 'exact', head: true }).in('status', ['assigned', 'accepted'])),
+        countRows(supabase.from('attendance_records').select('id', { count: 'exact', head: true }).gte('checked_at', range.start).lt('checked_at', range.end)),
+        countRows(supabase.from('notifications').select('id', { count: 'exact', head: true }).is('read_at', null)),
+        Promise.resolve(null),
+      ]
+  const results = await Promise.allSettled(jobs)
+  const labels = adminOrSupervisor
+    ? [
+        ['Staf aktif', 'Dalam lembaga'],
+        ['Jadwal hari ini', 'Mulai hari ini'],
+        ['Tugas aktif', 'Di seluruh lembaga'],
+        ['Kehadiran hari ini', 'Catatan presensi'],
+      ]
+    : [
+        ['Tugas saya', 'Penugasan aktif'],
+        ['Presensi hari ini', 'Catatan presensi saya'],
+        ['Notifikasi baru', 'Belum dibaca'],
+        ['Status akun', 'Akun Anda aktif'],
+      ]
+  results.forEach((result, index) => {
+    const label = labels[index][0]
+    const note = labels[index][1]
+    if (result.status === 'fulfilled' && result.value !== null) {
+      setStat(index + 1, label, result.value.toLocaleString('id-ID'), note)
+    } else if (result.status === 'fulfilled') {
+      setStat(index + 1, label, 'Aktif', note)
+    } else {
+      setStat(index + 1, label, '—', 'Data belum dapat dimuat')
+    }
+  })
 }
 
 async function loadApplication() {
