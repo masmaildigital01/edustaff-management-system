@@ -34,30 +34,31 @@ Pastikan kembali ejaan nama lembaga dan slug sebelum menjalankan prosedur.
 - [ ] Email Auth tetap terkonfirmasi dan password sudah disetel.
 - [ ] Tidak ada proses bootstrap lain yang berjalan.
 
-## Prosedur operator
+## Prosedur operator melalui Supabase Dashboard
 
-Jalankan dari terminal tepercaya setelah seluruh prasyarat dan persetujuan terpenuhi. Jangan jalankan dari browser/frontend. Masukkan key secara interaktif agar tidak tertulis pada command history:
+1. Buka project `Edustaff_Management_Syistem_Testing`.
+2. Buka **Edge Functions → Secrets**.
+3. Tambahkan satu secret:
+   - Name: `EDUSTAFF_BOOTSTRAP_KEY`
+   - Value: buat nilai acak minimal 32 karakter melalui password manager. Jangan gunakan password akun.
+4. Simpan secret. Jangan kirim nilainya ke chat atau GitHub.
+5. Buka **Edge Functions → bootstrap-existing-admin → Test**.
+6. Pilih method `POST`.
+7. Tambahkan header `x-bootstrap-key` dengan nilai secret yang sama.
+8. Isi request body JSON berikut, lalu jalankan:
 
-```bash
-read -rsp "Bootstrap key: " EDUSTAFF_BOOTSTRAP_KEY
-echo
-curl --fail-with-body --silent --show-error \
-  -X POST \
-  "https://lysssrlybypwlbaxgtqt.supabase.co/functions/v1/bootstrap-existing-admin" \
-  -H "Content-Type: application/json" \
-  -H "x-bootstrap-key: ${EDUSTAFF_BOOTSTRAP_KEY}" \
-  --data '{
-    "institution_name": "NAMA_LEMBAGA",
-    "institution_slug": "slug-lembaga",
-    "auth_user_id": "UUID_AUTH_USER",
-    "full_name": "NAMA_ADMIN",
-    "email": "EMAIL_AUTH_USER",
-    "username": "USERNAME_ADMIN"
-  }'
-unset EDUSTAFF_BOOTSTRAP_KEY
+```json
+{
+  "institution_name": "NAMA_LEMBAGA",
+  "institution_slug": "slug-lembaga",
+  "auth_user_id": "UUID_AUTH_USER",
+  "full_name": "NAMA_ADMIN",
+  "email": "EMAIL_AUTH_USER",
+  "username": "USERNAME_ADMIN"
+}
 ```
 
-Jangan memasukkan password ke payload. Jangan kirim bootstrap key atau service_role key melalui chat, GitHub, atau frontend.
+Function hanya menerima request dengan key operator yang benar. CORS bukan autentikasi; key tetap wajib. Jangan masukkan password ke payload.
 
 ## Verifikasi setelah proses
 
