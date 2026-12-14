@@ -119,7 +119,7 @@ Deno.serve(async (req: Request) => {
       { redirectTo: callbackUrl },
     );
 
-    if (inviteError || !invited.user) {
+    if (inviteError || !invited?.user) {
       if (invited?.user?.id) {
         const cleanup = await admin.auth.admin.deleteUser(invited.user.id);
         if (cleanup.error) console.error("Auth invite cleanup failed", cleanup.error.message);
