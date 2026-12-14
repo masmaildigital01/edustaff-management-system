@@ -1,0 +1,6 @@
+@media (max-width: 600px) {
+  .app-shell {
+    margin-top: 24px;
+    margin-bottom: 24px;
+  }
+}
