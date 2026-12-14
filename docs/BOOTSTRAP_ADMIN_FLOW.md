@@ -1,21 +1,22 @@
 # Bootstrap Admin Pertama — Rancangan Implementasi
 
-> Status: DRAFT / BELUM DISETUJUI UNTUK DEPLOY. Dokumen ini merangkum hasil audit project Supabase utama pada 14 Desember 2026. Tidak ada perubahan database atau pembuatan akun saat dokumen ini disusun.
+> Status: DRAFT / BELUM DISETUJUI UNTUK DEPLOY. Source Edge Function dan SQL draft telah disimpan di repository, tetapi belum dideploy atau diterapkan ke database.
 
-## 1. Kondisi aktual yang diperiksa
+## 1. Keputusan desain setelah audit
 
-- Supabase project ref: `lysssrlybypwlbaxgtqt`.
-- `auth.users`, `public.profiles`, dan `public.institutions` masing-masing berjumlah 0 saat audit.
-- Migration ledger Supabase kosong. Ini bukan bukti bahwa migration SQL tidak pernah diterapkan; perlu rekonsiliasi dengan 13 file migration kanonis di repository.
-- Edge Function aktif yang ditemukan hanya `username-login`.
-- `account-provisioning` tidak ditemukan pada daftar Edge Function aktif.
-- Fungsi `private.accept_invitation` adalah SECURITY DEFINER, membatasi pemanggil ke `service_role`, mensyaratkan email Auth sudah terverifikasi, memvalidasi token undangan, lalu membuat profile berstatus `active` dan identitas username.
-- `public.invitations.invited_by` NOT NULL dan memiliki FK ke `public.profiles(id)`. Karena belum ada profile pertama, tabel invitations tidak dapat dipakai untuk mengundang dirinya sendiri tanpa membuat aktor/profile awal.
-- `profiles.is_owner=true` dibatasi untuk role `supervisor`. Keputusan produk yang disepakati tetap `role=admin, is_owner=false`.
-- Login username membaca `private.username_identities` melalui service role dan hanya mengizinkan profile `account_status='active'`.
+Tabel `invitations` tidak dipakai untuk Admin pertama karena kolom `invited_by` wajib menunjuk ke profile yang sudah ada. Jangan membuat Supervisor palsu dan jangan mengubah foreign key.
 
-## 2. Data Admin pertama yang sudah disepakati
+Solusi:
+- Auth mengirim undangan email dan membuat Auth user terlebih dahulu.
+- RPC database khusus `public.bootstrap_admin_data` membuat institusi, settings, profile Admin berstatus `invited`, mapping username di schema privat, dan audit log dalam satu transaksi.
+- Edge Function kedua mengaktifkan profile hanya setelah pengguna terverifikasi dan memiliki sesi Auth.
 
+SQL RPC draft: `docs/BOOTSTRAP_ADMIN_DATA_FUNCTION_DRAFT.sql`.
+Audit terperinci: `docs/AUTH_AND_MIGRATION_AUDIT.md`.
+
+## 2. Data Admin
+
+Data berikut disampaikan melalui request runtime, tidak ditanam ke source code/repository:
 - Institusi: Pondok Pesantren Al Huda
 - Nama: Muhammad Ismail
 - Email: ismail2807011@gmail.com
@@ -23,61 +24,64 @@
 - Role: admin
 - is_owner: false
 - estimate_visible: false
-- Password: ditetapkan sendiri oleh pengguna melalui undangan Auth; tidak dikirim atau disimpan dalam chat.
+- Password: ditetapkan sendiri oleh pengguna setelah membuka undangan.
 
-## 3. Rancangan alur yang direkomendasikan
+## 3. Alur backend
 
-Karena tabel invitations mensyaratkan inviter yang sudah ada, bootstrap pertama dipisahkan dari undangan anggota biasa. Tidak perlu mengubah FK atau membuat akun Supervisor bayangan.
+### A. `bootstrap-admin`
 
-### A. Edge Function `bootstrap-admin` (satu kali)
+File: `supabase/functions/bootstrap-admin/index.ts`.
 
-1. Dipanggil manual oleh pemilik proyek melalui Supabase Dashboard Function Tester atau pemanggil tepercaya. Jangan panggil dari halaman publik frontend.
-2. Memvalidasi `EDUSTAFF_BOOTSTRAP_KEY` dari header request terhadap secret di Edge Function environment. Secret tidak pernah ditulis ke repository, browser, atau chat.
-3. Menolak request selain POST, memvalidasi payload yang diizinkan, dan mengembalikan pesan generik.
-4. Memastikan database belum memiliki institusi/profil dan tidak ada Auth user awal yang sudah dibuat untuk bootstrap ini. Slug institusi harus tetap/unik agar dua request bersamaan tidak dapat membuat dua bootstrap.
-5. Mengirim undangan email melalui Supabase Auth Admin API; tidak menetapkan password dan tidak mengaktifkan email secara manual.
-6. Membuat institusi, pengaturan default, profile `admin` dengan status `invited`, `is_owner=false`, `estimate_visible=false`, serta mapping username pada schema `private`.
-7. Menulis audit log bootstrap dengan actor null dan metadata minimum yang tidak mengandung token/secret.
-8. Jika pembuatan data gagal setelah Auth user dibuat, melakukan kompensasi/rollback terkontrol dan melaporkan kegagalan tanpa membocorkan detail internal.
-9. Setelah sukses, bootstrap harus terkunci oleh kondisi database (institusi/profil sudah ada) dan secret bootstrap dihapus/dirotasi secara manual.
+1. Endpoint hanya menerima POST, membatasi payload, memeriksa origin aplikasi, dan membandingkan header `x-bootstrap-key` dengan secret `EDUSTAFF_BOOTSTRAP_KEY`.
+2. Memeriksa bahwa Auth belum memiliki user awal.
+3. Memanggil `auth.admin.inviteUserByEmail` dengan redirect `APP_BASE_URL/auth/callback`.
+4. Memanggil RPC `public.bootstrap_admin_data` memakai service_role.
+5. RPC hanya dapat dipanggil service_role, memakai `search_path = ''`, advisory transaction lock, memeriksa bahwa institusi/profile belum ada dan email Auth cocok, lalu membuat seluruh data aplikasi dalam satu transaksi.
+6. Jika RPC gagal, Edge Function mencoba menghapus Auth user yang baru dibuat. Kegagalan kompensasi harus ditangani sebagai insiden operasional; jangan mengulang bootstrap sebelum kondisi Auth/database diperiksa.
 
-Catatan: operasi Auth Admin dan beberapa insert Postgres tidak otomatis satu transaksi. Implementasi harus punya strategi idempotensi, pembersihan kegagalan parsial, dan perlindungan request bersamaan sebelum deployment.
+### B. Verifikasi dan aktivasi
 
-### B. Email verification dan aktivasi
+File: `supabase/functions/activate-bootstrap-admin/index.ts`.
 
-1. Admin membuka undangan email dan menetapkan password sendiri melalui hosted Supabase Auth flow.
-2. Setelah email terverifikasi dan sesi Auth tersedia, halaman callback aplikasi memanggil Edge Function khusus `activate-bootstrap-admin` dengan access token sesi.
-3. Fungsi memverifikasi JWT melalui Supabase Auth (bukan mempercayai user ID/email dari request), mengambil user dari Auth, memastikan email telah terverifikasi, lalu mencocokkan `auth_user_id` dan email dengan profile bootstrap yang masih berstatus `invited`.
-4. Fungsi hanya mengaktifkan profile bootstrap yang cocok, secara idempotent, dan menolak role/status lain.
-5. Setelah status menjadi `active`, login username dapat digunakan. Sebelum itu, `username-login` tetap menolak login.
+1. Supabase Auth memverifikasi tautan undangan dan mengembalikan sesi ke callback aplikasi.
+2. Halaman callback harus memberi pengguna kesempatan menetapkan password menggunakan `supabase.auth.updateUser({ password })`.
+3. Setelah email terverifikasi, frontend memanggil Edge Function ini dengan access token sesi.
+4. Fungsi memvalidasi JWT melalui Auth, memeriksa `email_confirmed_at`, lalu memastikan profile yang cocok adalah satu-satunya profile lembaga, role Admin, bukan owner, dan masih berstatus invited.
+5. Hanya profile tersebut yang diubah menjadi active. Fungsi idempotent jika status sudah active.
 
-### C. Undangan anggota berikutnya
+### C. Login dan undangan selanjutnya
 
-Undangan Admin/Staff/Supervisor setelah Admin pertama harus memakai alur provisioning normal yang berbeda, dengan inviter terautentikasi dan berwenang. Fungsi `accept_invitation` tetap hanya dipanggil backend service-role setelah email diverifikasi. Jangan memanggil fungsi tersebut langsung dari browser.
+- Setelah active, pengguna login memakai username + password melalui `username-login`.
+- Undangan anggota berikutnya harus memakai provisioning workflow normal yang memerlukan inviter berwenang. Fungsi `accept_invitation` tetap service_role-only.
+- Jangan panggil RPC privat atau membawa service_role key ke browser.
 
-## 4. Pengamanan wajib sebelum implementasi
+## 4. Environment secrets
 
-- Verifikasi CORS origin aplikasi yang diizinkan; jangan memakai wildcard untuk endpoint bootstrap.
-- Batasi metode, ukuran body, format email/username, dan rate/attempts.
-- Gunakan constant-time comparison bila memungkinkan untuk bootstrap secret; jangan log header secret.
-- Jangan mengembalikan apakah email/username tertentu terdaftar pada endpoint login.
-- Jangan expose `private` atau `compensation` schema kepada browser.
-- Jangan menaruh service-role key atau `EDUSTAFF_BOOTSTRAP_KEY` pada frontend/GitHub.
-- Jangan menambah policy RLS luas untuk mempermudah bootstrap.
-- Admin tidak boleh menerima nominal/tarif/rincian honor melalui query, RPC, export, error, atau cache.
-- Audit grant tabel secara terpisah: hasil introspeksi saat ini menunjukkan grant tabel public untuk `anon` dan `authenticated`, sementara policy yang diperiksa membatasi policy ke `authenticated`. Ini perlu hardening/review terencana, tetapi tidak boleh diubah tanpa menilai seluruh tabel dan migration.
-- Uji skenario gagal parsial, request ganda, email sudah terdaftar, secret salah, email belum verified, token invalid, dan bootstrap dipanggil setelah institusi pertama ada.
+Konfigurasi runtime Edge Function yang dibutuhkan:
+- `EDUSTAFF_BOOTSTRAP_KEY`: secret yang sudah dibuat oleh pemilik project; tidak disimpan di Git.
+- `APP_BASE_URL`: URL dasar deployment GitHub Pages yang sudah diverifikasi.
+- `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`: environment server Supabase; jangan salin ke frontend atau repository.
 
-## 5. Gerbang sebelum deployment
+`APP_BASE_URL` harus sama dengan deployment aktual. Redirect callback harus ditambahkan ke Authentication → URL Configuration → Additional Redirect URLs. Jangan menebak URL deployment.
 
-- [ ] Cocokkan seluruh 13 migration dengan schema live; ledger kosong harus direkonsiliasi.
-- [ ] Periksa definisi Auth redirect URL dan template undangan untuk URL GitHub Pages yang benar.
-- [ ] Pastikan mekanisme rollback/idempotensi dan perlindungan concurrency.
-- [ ] Implementasikan dan review kedua Edge Function tanpa memasukkan secrets ke Git.
-- [ ] Deploy ke project yang benar dan uji menggunakan email/akun dummy terlebih dahulu bila memungkinkan.
-- [ ] Verifikasi aktivasi, login username, logout, status akun, role Admin, RLS, dan larangan akses honor.
-- [ ] Setelah bootstrap sukses, hapus/rotasi `EDUSTAFF_BOOTSTRAP_KEY` dan verifikasi endpoint tidak dapat dipakai ulang.
+## 5. Auth Dashboard harus diperiksa manual
 
-## 6. Status keputusan
+Konektor tidak menyediakan pembacaan Auth Management configuration. Sebelum mengirim undangan nyata, periksa:
+- Site URL dan Additional Redirect URLs.
+- Email provider/SMTP dan alamat pengirim.
+- Template Invite User menggunakan `{{ .ConfirmationURL }}`.
+- Email provider aktif dan kebijakan konfirmasi email.
+- Password policy, leaked-password protection bila tersedia, serta rate limits.
+- Uji email undangan dan callback memakai akun dummy.
 
-Rancangan ini adalah jalur teknis yang disarankan untuk mengatasi FK `invitations.invited_by` tanpa mengubah skema database. Ini belum merupakan persetujuan untuk deployment. Tidak ada DDL, Edge Function, Auth user, institusi, profile, atau invitation yang dibuat saat audit ini.
+## 6. Gerbang deployment
+
+- [ ] Review SQL draft, lalu buat migration baru menggunakan Supabase CLI di lingkungan kerja. Jangan menerapkan draft ini langsung melalui SQL Editor atau mengubah migration history lama.
+- [ ] Terapkan migration pada project target setelah review dan persetujuan perubahan database.
+- [ ] Periksa Auth Dashboard dan tetapkan `APP_BASE_URL`.
+- [ ] Review source kedua Edge Function, lalu deploy dengan konfigurasi JWT yang benar: bootstrap-admin `verify_jwt=false` karena memakai secret khusus; activate-bootstrap-admin `verify_jwt=true`.
+- [ ] Uji secret salah, request ulang, request paralel, email sudah ada, email gagal terkirim, RPC gagal, rollback gagal, email belum verified, status suspended/disabled, dan activation berulang.
+- [ ] Uji login username, role Admin, RLS tenant, dan larangan akses schema compensation.
+- [ ] Setelah sukses, hapus/rotasi `EDUSTAFF_BOOTSTRAP_KEY`.
+
+Belum ada migration diterapkan, Edge Function dideploy, Auth user dibuat, email dikirim, atau data database diubah.
