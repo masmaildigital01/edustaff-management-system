@@ -96,7 +96,7 @@ function renderLogin() {
 
 const roleMenus = {
   admin: [
-    ['home', 'Ringkasan'], ['people', 'Data staf'], ['calendar', 'Jadwal'],
+    ['home', 'Ringkasan'], ['people', 'Data staf'], ['settings', 'Unit & kelas'], ['calendar', 'Jadwal'],
     ['tasks', 'Tugas & penugasan'], ['attendance', 'Kehadiran'],
   ],
   supervisor: [
@@ -208,6 +208,74 @@ async function loadModule(profile, page) {
       { key: 'phone', label: 'Telepon' },
     ]
     description = 'Daftar staf pada lembaga ini. Baris data dibatasi oleh kebijakan akses Supabase.'
+  } else if (page === 'Unit & kelas') {
+    if (profile.role === 'staff') return renderModuleShell(page, 'Akses tidak diizinkan.', '<p>Modul ini khusus Admin dan Supervisor.</p>')
+    const [units, classes] = await Promise.all([
+      supabase.from('units').select('id, name, description, status').order('name').limit(100),
+      supabase.from('classes').select('id, name, unit_id, status, units(name)').order('name').limit(100),
+    ])
+    if (units.error || classes.error) {
+      return renderModuleShell(page, 'Data unit dan kelas belum dapat dimuat.', '<div class="form-message" data-type="error">Periksa izin akses atau koneksi database.</div>')
+    }
+    const unitOptions = (units.data || []).map((unit) => `<option value="${escapeHtml(unit.id)}">${escapeHtml(unit.name)}</option>`).join('')
+    const unitRows = renderRows(units.data || [], [
+      { key: 'name', label: 'Nama unit' },
+      { key: 'description', label: 'Keterangan' },
+      { key: 'status', label: 'Status', render: (row) => statusLabel(row.status) },
+    ])
+    const classRows = renderRows(classes.data || [], [
+      { key: 'name', label: 'Nama kelas' },
+      { key: 'unit', label: 'Unit', render: (row) => row.units?.name || '—' },
+      { key: 'status', label: 'Status', render: (row) => statusLabel(row.status) },
+    ])
+    renderModuleShell(page, 'Kelola unit dan kelas pada lembaga ini. Perubahan akan diperiksa kembali oleh kebijakan RLS Supabase.', `
+      <div class="management-grid">
+        <form id="unit-create-form" class="module-form">
+          <h3>Tambah unit</h3>
+          <label for="unit-name">Nama unit</label><input id="unit-name" name="name" maxlength="100" required placeholder="Contoh: Madrasah Diniyah">
+          <label for="unit-description">Keterangan</label><input id="unit-description" name="description" maxlength="250" placeholder="Keterangan singkat (opsional)">
+          <button class="primary-button" type="submit">Simpan unit</button>
+        </form>
+        <form id="class-create-form" class="module-form">
+          <h3>Tambah kelas</h3>
+          <label for="class-name">Nama kelas</label><input id="class-name" name="name" maxlength="100" required placeholder="Contoh: Kelas 1A">
+          <label for="class-unit">Unit (opsional)</label><select id="class-unit" name="unit_id"><option value="">Tanpa unit</option>${unitOptions}</select>
+          <button class="primary-button" type="submit">Simpan kelas</button>
+        </form>
+      </div>
+      <h3>Daftar unit</h3>${unitRows}
+      <h3>Daftar kelas</h3>${classRows}
+      <div id="module-message" class="form-message" role="status" hidden></div>
+    `)
+    const bindCreate = (formId, table, makePayload) => {
+      document.querySelector(formId)?.addEventListener('submit', async (event) => {
+        event.preventDefault()
+        const form = event.currentTarget
+        const button = form.querySelector('button[type="submit"]')
+        button.disabled = true
+        const payload = makePayload(form)
+        const { error } = await supabase.from(table).insert(payload)
+        const message = document.querySelector('#module-message')
+        if (message) {
+          message.hidden = false
+          message.dataset.type = error ? 'error' : 'success'
+          message.textContent = error ? 'Data belum tersimpan. Periksa isian dan hak akses.' : 'Data berhasil disimpan.'
+        }
+        if (!error) loadModule(profile, page)
+        else button.disabled = false
+      })
+    }
+    bindCreate('#unit-create-form', 'units', (form) => ({
+      institution_id: profile.institution_id,
+      name: form.name.value.trim(),
+      description: form.description.value.trim() || null,
+    }))
+    bindCreate('#class-create-form', 'classes', (form) => ({
+      institution_id: profile.institution_id,
+      name: form.name.value.trim(),
+      unit_id: form.unit_id.value || null,
+    }))
+    return
   } else if (page === 'Jadwal' || page === 'Jadwal saya') {
     result = await supabase.from('schedule_occurrences')
       .select('title, starts_at, ends_at, status')
