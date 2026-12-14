@@ -45,7 +45,9 @@ begin
     raise exception 'auth_user_mismatch';
   end if;
 
-  -- The singleton trigger on public.institutions is a second concurrency guard.
+  -- Serialize bootstrap attempts; the singleton trigger remains defense in depth.
+  perform pg_advisory_xact_lock(hashtext('edustaff:first-admin-bootstrap'));
+
   if exists (select 1 from public.institutions)
      or exists (select 1 from public.profiles) then
     raise exception 'bootstrap_already_completed';
