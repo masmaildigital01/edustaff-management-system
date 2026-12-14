@@ -43,6 +43,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Type-check the server-side bootstrap function before building the browser app.
       - name: Set up Deno
         uses: denoland/setup-deno@v2
         with:
