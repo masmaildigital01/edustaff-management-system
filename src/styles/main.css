@@ -56,3 +56,52 @@ h1 {
   background: #edf4ff;
   border-radius: 10px;
 }
+
+
+.connection-card {
+  margin-top: 28px;
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.connection-card h2 {
+  margin: 0 0 12px;
+  font-size: 1.1rem;
+}
+
+.connection-status {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #eef2f7;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.connection-status[data-state='success'] {
+  background: #eaf7ef;
+  color: #176b37;
+}
+
+.connection-status[data-state='error'] {
+  background: #fff0ef;
+  color: #a12b24;
+}
+
+.connection-note,
+.footer-note {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.connection-note {
+  margin: 14px 0 0;
+}
+
+.footer-note {
+  margin-top: 24px;
+  text-align: center;
+}
