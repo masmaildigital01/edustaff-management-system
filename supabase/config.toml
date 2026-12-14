@@ -20,3 +20,8 @@ enabled = true
 
 [auth]
 enabled = true
+
+# This one-time operator endpoint authenticates with x-bootstrap-key.
+# Keep the key in Edge Function Secrets only; never expose it to the browser.
+[functions.bootstrap-existing-admin]
+verify_jwt = false
