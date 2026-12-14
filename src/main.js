@@ -199,6 +199,7 @@ async function loadModule(profile, page) {
     if (profile.role === 'staff') return renderModuleShell(page, 'Halaman ini tidak tersedia untuk peran Staf.', '<p>Akses tidak diizinkan.</p>')
     result = await supabase.from('profiles')
       .select('full_name, role, account_status, phone')
+      .eq('role', 'staff')
       .order('full_name', { ascending: true })
     columns = [
       { key: 'full_name', label: 'Nama staf' },
@@ -292,7 +293,7 @@ async function loadDashboardStats(profile) {
   const adminOrSupervisor = profile.role === 'admin' || profile.role === 'supervisor'
   const jobs = adminOrSupervisor
     ? [
-        countRows(supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('account_status', 'active')),
+        countRows(supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'staff').eq('account_status', 'active')),
         countRows(supabase.from('schedule_occurrences').select('id', { count: 'exact', head: true }).eq('status', 'active').gte('starts_at', range.start).lt('starts_at', range.end)),
         countRows(supabase.from('tasks').select('id', { count: 'exact', head: true }).eq('status', 'active')),
         countRows(supabase.from('attendance_records').select('id', { count: 'exact', head: true }).gte('checked_at', range.start).lt('checked_at', range.end)),
